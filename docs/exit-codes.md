@@ -18,7 +18,11 @@ contracts, just make sure both sides are included in the specific landing of a c
 - 3 to 11 are the generic outcomes that recur in at least two apps: unavailable (daemon down,
   total fan-out failure), not found, degraded or partial, timeout, config, denied, busy,
   shutdown overrun, conflict.
-- 12 to 19 are reserved for future shared codes. 20 to 63 are the app-specific range.
+- 12 `Unsupported`: a valid request the serving backend or component does not implement, so
+  retrying it there cannot succeed. Added by operator ruling (Phillip, 2026-12-01, verbatim "1 C"):
+  the choice to add a shared code for an operation a backend does not support, rather than reuse
+  an app-specific code or `Usage`.
+- 13 to 19 are reserved for future shared codes. 20 to 63 are the app-specific range.
 - 64 to 78 (sysexits), 124 (timeout(1)), 126 and 127 (shell), 128+n (signals) and 255 are never
   assigned. A process exits 128+n only when relaying a child killed by signal n.
 - Sizing "daemon down": today four apps use four different codes for it (1, 3, 4 and 3). It

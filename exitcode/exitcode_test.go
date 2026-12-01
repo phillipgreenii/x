@@ -22,6 +22,7 @@ func TestValuesPinned(t *testing.T) {
 		{"Busy", Busy, 9},
 		{"ShutdownOverrun", ShutdownOverrun, 10},
 		{"Conflict", Conflict, 11},
+		{"Unsupported", Unsupported, 12},
 		{"AppMin", AppMin, 20},
 		{"AppMax", AppMax, 63},
 	}
@@ -38,7 +39,7 @@ func TestValuesPinned(t *testing.T) {
 }
 
 func TestSharedCodesAvoidReservedAndAppRange(t *testing.T) {
-	for _, c := range []int{OK, Error, Usage, Unavailable, NotFound, Degraded, Timeout, Config, Denied, Busy, ShutdownOverrun, Conflict} {
+	for _, c := range []int{OK, Error, Usage, Unavailable, NotFound, Degraded, Timeout, Config, Denied, Busy, ShutdownOverrun, Conflict, Unsupported} {
 		if IsAppSpecific(c) || IsSignal(c) || (c >= 64 && c <= 78) || c == 124 || c == 126 || c == 127 || c == 255 {
 			t.Errorf("shared code %d is in a reserved or app-specific range", c)
 		}

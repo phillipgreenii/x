@@ -115,13 +115,23 @@ const (
 	// you expected". Do not use it for "occupied right now" (Busy) or "does not
 	// exist" (NotFound).
 	Conflict = 11
+
+	// Unsupported means the request was well-formed and valid, but the
+	// component asked to serve it (this backend, this storage strategy) does
+	// not implement that operation or feature, so retrying the same request
+	// against the same component cannot succeed; a different backend or a newer
+	// version might. Do not use it for an unknown verb or flag the argument
+	// parser rejects (Usage), a named thing that does not exist (NotFound), a
+	// dependency that is down or unreachable (Unavailable), or a permission
+	// refusal (Denied).
+	Unsupported = 12
 )
 
 // The application-specific range. An app MAY define its own codes in
 // AppMin..AppMax for outcomes no shared code covers, MUST document each in its
 // help output and README, and MUST NOT define a code here that duplicates the
 // meaning of a shared one. The values below AppMin that are not assigned above
-// (12..19) are reserved for future shared codes.
+// (13..19) are reserved for future shared codes.
 const (
 	// AppMin is the first app-specific code.
 	AppMin = 20
