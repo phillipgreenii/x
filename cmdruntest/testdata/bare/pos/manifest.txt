@@ -1,0 +1,12 @@
+# Expected manifest for cmd/tool.
+darwin-only wrapper
+fd caller
+git system # status
+jq wrapper
+linux-only wrapper
+lib-tool caller
+literal-tool wrapper
+lookpath-name caller
+rg caller
+vi caller
+@registry config # names come from the registry
