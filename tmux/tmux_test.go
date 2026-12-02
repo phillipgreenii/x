@@ -637,3 +637,12 @@ func TestListPanesArgvAndNoServer(t *testing.T) {
 		t.Fatal("want error for a failure other than no server")
 	}
 }
+
+func TestListPanesConnectErrorIsError(t *testing.T) {
+	c, f := newFake(t, "")
+	f.On(cmdruntest.Any).Return(cmdruntest.Fail(1, "error connecting to /tmp/x (Connection refused)"))
+	got, err := c.ListPanes(context.Background())
+	if err == nil || got != nil {
+		t.Fatalf("connect failure: %+v, %v; want nil map and an error", got, err)
+	}
+}

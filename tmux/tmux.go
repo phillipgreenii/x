@@ -325,11 +325,14 @@ const listPanesFormat = "#{session_name}:#{window_active}:#{pane_active}:#{pane_
 
 // ListPanes reads every session's liveness and active-pane path in one tmux
 // launch. Per session it keeps the active pane of the active window, which is
-// the pane a per-session query resolves. An absent server is an empty map.
+// the pane a per-session query resolves. Only "no server running" is an empty
+// map: "error connecting to" (a stale or unreachable socket) returns an error
+// so a caller falls back to per-session reads instead of treating every
+// session as absent.
 func (c Client) ListPanes(ctx context.Context) (map[string]PaneInfo, error) {
 	out, err := c.run(ctx, "list-panes", "-a", "-F", listPanesFormat)
 	if err != nil {
-		if isGone(err) {
+		if isGone(err) && strings.Contains(err.Error(), "no server running") {
 			return map[string]PaneInfo{}, nil
 		}
 		return nil, err
