@@ -31,6 +31,11 @@ var Metrics = []MetricSpec{
 	{Name: "nix.build.duration", Unit: "s", Kind: "histogram"},
 	{Name: "nix.derivations", Unit: "{derivation}", Kind: "counter"},
 	{Name: "pn.plan.builds", Unit: "{derivation}", Kind: "histogram", Buckets: PlanBuildsBuckets},
+	// pn.eval.duration: seconds from the start of a pn build/apply nix run to
+	// the first plan line nix prints (the proxy for the start of the first
+	// realisation), or to the end of the run when nix printed none. Labels:
+	// pn.verb, status.
+	{Name: "pn.eval.duration", Unit: "s", Kind: "histogram"},
 	// Spool counters. Attributes are set at the increment call sites:
 	// swept_files has spool=user|root and reason=age|cap.
 	{Name: "pn.spool.swept_files", Unit: "{file}", Kind: "counter"},

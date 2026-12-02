@@ -26,6 +26,11 @@
     "buckets": [0, 25, 50, 100, 200, 300, 400, 600, 1000, 2000]
   },
   {
+    "name": "pn.eval.duration",
+    "unit": "s",
+    "kind": "histogram"
+  },
+  {
     "name": "pn.spool.swept_files",
     "unit": "{file}",
     "kind": "counter"
