@@ -21,6 +21,7 @@ Source: the 2026-11-11 pg-apps deep review (findings XO-05, XO-09, XO-14) and op
 - Prometheus scrape reader for daemons. `otelsetup.Init` supports OTLP push and spool only, while
   pg-router and pg-desk expose a scrape endpoint. Adding it pulls the OTel Prometheus exporter and
   `client_golang` into x's `go.mod`; deliberately not added without sign-off.
+  `scrapesnap` (ADR 0004) is not that scrape reader: it only holds the last snapshot and its freshness, and has no `client_golang` dependency.
 - OTLP log export (`otlploghttp`/`otelslog` bridge) that router and desk telemetry packages carry.
 - `daemon.Run(name, opts, body)` Template Method (XO-14), event-log writer with rotation, status endpoint.
 
