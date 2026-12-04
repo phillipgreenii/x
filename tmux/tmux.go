@@ -410,7 +410,7 @@ func (c Client) exec(ctx context.Context, stdin []byte, tail, args []string) (st
 	}
 	msg := strings.TrimSpace(string(res.Stderr))
 	err = fmt.Errorf("tmux %s: exit %d (signal %q): %s", verb, res.Code, res.Signal, msg)
-	for _, gone := range []string{"no server running", "error connecting to", "can't find session"} {
+	for _, gone := range []string{"no server running", "error connecting to", "can't find session", "no current target"} {
 		if strings.Contains(msg, gone) {
 			return "", goneError{err}
 		}

@@ -107,6 +107,7 @@ func TestStateNoServer(t *testing.T) {
 		"no server running on /tmp/example/default",
 		"error connecting to /tmp/example/default (No such file or directory)",
 		"can't find session: example-a",
+		"no current target",
 	} {
 		c, f := newFake(t, "")
 		f.On(cmdruntest.Any).Return(cmdruntest.Fail(1, msg))
@@ -270,7 +271,7 @@ func TestListError(t *testing.T) {
 }
 
 func TestKillWhenGone(t *testing.T) {
-	for _, msg := range []string{"can't find session: example-a", "no server running on x", "error connecting to x (No such file or directory)"} {
+	for _, msg := range []string{"can't find session: example-a", "no server running on x", "error connecting to x (No such file or directory)", "no current target"} {
 		c, f := newFake(t, "")
 		f.On(cmdruntest.Any).Return(cmdruntest.Fail(1, msg))
 		if err := c.Kill(context.Background(), "example-a"); err != nil {
