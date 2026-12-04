@@ -41,8 +41,7 @@ There are no release tags; pin a commit and bump it like any other dependency.
   (ADR 0004). `Poller[T]` runs a collect function off the scrape path: single-flight, one timeout
   per attempt (an attempt that ignores its context is abandoned and counted), last good value kept
   on failure, "due" judged on the wall clock so a sleep and wake triggers a refresh, and an atomic
-  `Freshness`. `Holder[T]` is the never-blocking atomic read, `Bounded[T]` a single-flight
-  timeout-bounded collector, and `WriteFreshness(w, ns, f)` writes the four `<ns>_last_attempt…`,
+  `Freshness`. `Holder[T]` is the never-blocking atomic read, and `WriteFreshness(w, ns, f)` writes the four `<ns>_last_attempt…`,
   `<ns>_last_success…`, `<ns>_collect_duration_seconds` and `<ns>_collect_errors_total` series.
   `scrapesnap/otelsnap` registers the same series as OTel instruments (`RegisterFreshness`) and
   returns instrument names for the test helper (`Names`). `scrapesnap/scrapetest` holds a collector

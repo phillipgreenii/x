@@ -20,7 +20,7 @@ lock the collector holds, goes silent exactly when the collector wedges and its 
 needed.
 
 `scrapesnap` holds the common core: `Holder`, `Poller` (single-flight, per-attempt timeout,
-last-good kept, wall-clock "due", atomic `Freshness`), `Bounded` and `WriteFreshness`. The
+last-good kept, wall-clock "due", atomic `Freshness`) and `WriteFreshness`. The
 `otelsnap` subpackage registers the same freshness series as OpenTelemetry instruments and uses only
 the OTel modules `x` already requires. `scrapetest` is the test helper that proves a scrape returns
 while a collector is held.
