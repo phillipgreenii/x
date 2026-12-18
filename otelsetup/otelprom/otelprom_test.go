@@ -1,0 +1,81 @@
+package otelprom_test
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/phillipgreenii/x/otelsetup"
+	"github.com/phillipgreenii/x/otelsetup/otelprom"
+	"github.com/prometheus/common/expfmt"
+	"github.com/prometheus/common/model"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/sdk/resource"
+	semconv "go.opentelemetry.io/otel/semconv/v1.40.0"
+)
+
+func scrape(t *testing.T, h http.Handler) string {
+	t.Helper()
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	resp, err := http.Get(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return string(b)
+}
+
+func TestScrapeServesCatalogInstruments(t *testing.T) {
+	p, err := otelprom.New(otelprom.WithResource(resource.NewSchemaless(semconv.ServiceName("svc"))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = p.Shutdown(context.Background()) }()
+	m := p.Meter("t")
+	ctx := context.Background()
+
+	for _, spec := range otelsetup.Metrics {
+		switch spec.Kind {
+		case "counter":
+			c, _ := m.Int64Counter(spec.Name, metric.WithUnit(spec.Unit))
+			c.Add(ctx, 2, metric.WithAttributes(attribute.String("k", "v")))
+		case "histogram":
+			h, _ := m.Float64Histogram(spec.Name, metric.WithUnit(spec.Unit))
+			h.Record(ctx, 400)
+		}
+	}
+
+	body := scrape(t, p.Handler)
+	parser := expfmt.NewTextParser(model.UTF8Validation)
+	fams, err := parser.TextToMetricFamilies(strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("scrape is not valid Prometheus text: %v\n%s", err, body)
+	}
+	if _, ok := fams["nix_derivations_total"]; !ok {
+		t.Errorf("counter nix.derivations not exposed as nix_derivations_total; got %v", keys(fams))
+	}
+	if _, ok := fams["pn_command_duration_seconds"]; !ok {
+		t.Errorf("histogram pn.command.duration not exposed; got %v", keys(fams))
+	}
+	// pn.plan.builds declares catalog buckets: 400 is an exact le-inclusive edge.
+	if !strings.Contains(body, `pn_plan_builds_bucket{`) || !strings.Contains(body, `le="400"} 1`) {
+		t.Errorf("catalog buckets not applied to pn.plan.builds:\n%s", body)
+	}
+	if !strings.Contains(body, `le="0.01"`) {
+		t.Errorf("default second-based buckets not applied:\n%s", body)
+	}
+}
+
+func keys[V any](m map[string]V) []model.LabelValue {
+	var out []model.LabelValue
+	for k := range m {
+		out = append(out, model.LabelValue(k))
+	}
+	return out
+}

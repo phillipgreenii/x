@@ -1,0 +1,102 @@
+// Package otelprom adds a Prometheus scrape reader for daemons, the
+// counterpart of otelsetup's OTLP push and spool transports.
+//
+// It is a separate subpackage on purpose: the OTel Prometheus exporter and
+// client_golang are recorded in the go.mod/go.sum of only those consumers that
+// import this package (x ADR 0002's pruned-module-graph finding), never of a
+// consumer that imports otelsetup alone. otelprom imports otelsetup (for the
+// default histogram buckets and the metrics catalog); otelsetup never imports
+// otelprom.
+//
+// New builds a MeterProvider whose only reader is a pull reader that serves
+// the Prometheus text format through Provider.Handler. Histograms get the same
+// explicit second-based boundaries as otelsetup.Init (catalog Buckets win), so
+// instrument names and buckets match the push path. Names are translated by
+// the exporter: "pn.command.duration" with unit "s" is exposed as
+// pn_command_duration_seconds, and a monotonic counter gains a "_total" suffix.
+package otelprom
+
+import (
+	"fmt"
+	"net/http"
+
+	"github.com/phillipgreenii/x/otelsetup"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+	otelprometheus "go.opentelemetry.io/otel/exporters/prometheus"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/resource"
+)
+
+// Provider is a MeterProvider with a Prometheus scrape endpoint.
+type Provider struct {
+	// MeterProvider creates instruments; Shutdown it on exit.
+	*sdkmetric.MeterProvider
+	// Handler serves the scrape endpoint (mount it at /metrics).
+	Handler http.Handler
+	// Registry is the Prometheus registry the reader collects into; callers
+	// MAY register further collectors on it.
+	Registry *prometheus.Registry
+}
+
+type options struct {
+	buckets []float64
+	res     *resource.Resource
+}
+
+// Option customizes New.
+type Option func(*options)
+
+// WithHistogramBuckets overrides the default histogram boundaries (seconds).
+func WithHistogramBuckets(b []float64) Option { return func(o *options) { o.buckets = b } }
+
+// WithResource sets the resource (service.name and so on). Without it the
+// SDK default resource is used.
+func WithResource(r *resource.Resource) Option { return func(o *options) { o.res = r } }
+
+// New builds the provider and its scrape handler. It registers nothing in the
+// global Prometheus registry and does not install a global MeterProvider.
+func New(opts ...Option) (*Provider, error) {
+	o := options{buckets: otelsetup.DefaultHistogramBuckets}
+	for _, f := range opts {
+		f(&o)
+	}
+	reg := prometheus.NewRegistry()
+	reader, err := otelprometheus.New(otelprometheus.WithRegisterer(reg))
+	if err != nil {
+		return nil, fmt.Errorf("otelprom: exporter: %w", err)
+	}
+	mpOpts := []sdkmetric.Option{
+		sdkmetric.WithReader(reader),
+		sdkmetric.WithView(histogramView(o.buckets)),
+	}
+	if o.res != nil {
+		mpOpts = append(mpOpts, sdkmetric.WithResource(o.res))
+	}
+	return &Provider{
+		MeterProvider: sdkmetric.NewMeterProvider(mpOpts...),
+		Handler:       promhttp.HandlerFor(reg, promhttp.HandlerOpts{}),
+		Registry:      reg,
+	}, nil
+}
+
+// histogramView mirrors otelsetup's view: the default boundaries for every
+// histogram, except one whose catalog entry declares its own Buckets.
+func histogramView(defaults []float64) sdkmetric.View {
+	return func(i sdkmetric.Instrument) (sdkmetric.Stream, bool) {
+		if i.Kind != sdkmetric.InstrumentKindHistogram {
+			return sdkmetric.Stream{}, false
+		}
+		b := defaults
+		for _, m := range otelsetup.Metrics {
+			if m.Name == i.Name && len(m.Buckets) > 0 {
+				b = m.Buckets
+				break
+			}
+		}
+		return sdkmetric.NewView(
+			sdkmetric.Instrument{Kind: sdkmetric.InstrumentKindHistogram, Name: i.Name},
+			sdkmetric.Stream{Aggregation: sdkmetric.AggregationExplicitBucketHistogram{Boundaries: b}},
+		)(i)
+	}
+}
