@@ -11,7 +11,10 @@
 // New builds a MeterProvider whose only reader is a pull reader that serves
 // the Prometheus text format through Provider.Handler. Histograms get the same
 // explicit second-based boundaries as otelsetup.Init (catalog Buckets win), so
-// instrument names and buckets match the push path. Names are translated by
+// instrument names and buckets match the push path. WithInstrumentBuckets
+// opts out of that for histograms the catalog does not name: the boundaries
+// the caller gave the instrument (metric.WithExplicitBucketBoundaries) are
+// kept. Names are translated by
 // the exporter: "pn.command.duration" with unit "s" is exposed as
 // pn_command_duration_seconds, and a monotonic counter gains a "_total" suffix.
 package otelprom
@@ -40,8 +43,9 @@ type Provider struct {
 }
 
 type options struct {
-	buckets []float64
-	res     *resource.Resource
+	buckets          []float64
+	instrumentAdvice bool
+	res              *resource.Resource
 }
 
 // Option customizes New.
@@ -49,6 +53,15 @@ type Option func(*options)
 
 // WithHistogramBuckets overrides the default histogram boundaries (seconds).
 func WithHistogramBuckets(b []float64) Option { return func(o *options) { o.buckets = b } }
+
+// WithInstrumentBuckets keeps the per-instrument bucket boundaries a caller
+// declares with metric.WithExplicitBucketBoundaries for every histogram that
+// is not named in otelsetup.Metrics, instead of forcing the default (or
+// WithHistogramBuckets) boundaries on it. A histogram named in the catalog is
+// unchanged: it keeps its catalog Buckets, or the default boundaries when its
+// entry declares none. Without this option every histogram gets the forced
+// boundaries, which override any instrument-level advice.
+func WithInstrumentBuckets() Option { return func(o *options) { o.instrumentAdvice = true } }
 
 // WithResource sets the resource (service.name and so on). Without it the
 // SDK default resource is used.
@@ -68,7 +81,7 @@ func New(opts ...Option) (*Provider, error) {
 	}
 	mpOpts := []sdkmetric.Option{
 		sdkmetric.WithReader(reader),
-		sdkmetric.WithView(histogramView(o.buckets)),
+		sdkmetric.WithView(histogramView(o.buckets, o.instrumentAdvice)),
 	}
 	if o.res != nil {
 		mpOpts = append(mpOpts, sdkmetric.WithResource(o.res))
@@ -81,18 +94,28 @@ func New(opts ...Option) (*Provider, error) {
 }
 
 // histogramView mirrors otelsetup's view: the default boundaries for every
-// histogram, except one whose catalog entry declares its own Buckets.
-func histogramView(defaults []float64) sdkmetric.View {
+// histogram, except one whose catalog entry declares its own Buckets. With
+// keepAdvice, a histogram absent from the catalog is not matched at all, so
+// the SDK uses the instrument's own boundary advice.
+func histogramView(defaults []float64, keepAdvice bool) sdkmetric.View {
 	return func(i sdkmetric.Instrument) (sdkmetric.Stream, bool) {
 		if i.Kind != sdkmetric.InstrumentKindHistogram {
 			return sdkmetric.Stream{}, false
 		}
 		b := defaults
+		inCatalog := false
 		for _, m := range otelsetup.Metrics {
-			if m.Name == i.Name && len(m.Buckets) > 0 {
-				b = m.Buckets
-				break
+			if m.Name != i.Name {
+				continue
 			}
+			inCatalog = true
+			if len(m.Buckets) > 0 {
+				b = m.Buckets
+			}
+			break
+		}
+		if keepAdvice && !inCatalog {
+			return sdkmetric.Stream{}, false
 		}
 		return sdkmetric.NewView(
 			sdkmetric.Instrument{Kind: sdkmetric.InstrumentKindHistogram, Name: i.Name},

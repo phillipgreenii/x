@@ -79,3 +79,60 @@ func keys[V any](m map[string]V) []model.LabelValue {
 	}
 	return out
 }
+
+var adviceBounds = []float64{100, 3600000}
+
+// recordAdvice records one value in a histogram that is not in the catalog,
+// created with its own bucket advice, and returns the scrape body.
+func recordAdvice(t *testing.T, opts ...otelprom.Option) string {
+	t.Helper()
+	p, err := otelprom.New(opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = p.Shutdown(context.Background()) }()
+	h, err := p.Meter("t").Float64Histogram("svc.latency", metric.WithUnit("ms"),
+		metric.WithExplicitBucketBoundaries(adviceBounds...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Record(context.Background(), 150)
+	// catalog histogram with its own buckets, plus advice that must lose.
+	c, _ := p.Meter("t").Float64Histogram("pn.plan.builds", metric.WithUnit("{derivation}"),
+		metric.WithExplicitBucketBoundaries(7, 8))
+	c.Record(context.Background(), 400)
+	return scrape(t, p.Handler)
+}
+
+func TestDefaultModeForcesDefaultBucketsOverAdvice(t *testing.T) {
+	body := recordAdvice(t)
+	if !strings.Contains(body, `svc_latency_milliseconds_bucket{`) || !strings.Contains(body, `le="0.01"`) {
+		t.Errorf("default boundaries not forced:\n%s", body)
+	}
+	if strings.Contains(body, `svc_latency_milliseconds_bucket{le="100"`) {
+		t.Errorf("caller advice leaked in default mode:\n%s", body)
+	}
+	if !strings.Contains(body, `pn_plan_builds_bucket{`) || !strings.Contains(body, `le="400"} 1`) {
+		t.Errorf("catalog buckets lost in default mode:\n%s", body)
+	}
+}
+
+func TestInstrumentBucketsKeepsAdviceForNonCatalogHistogram(t *testing.T) {
+	body := recordAdvice(t, otelprom.WithInstrumentBuckets())
+	if !strings.Contains(body, `le="100"`) || !strings.Contains(body, `le="3.6e+06"`) {
+		t.Errorf("caller advice not kept:\n%s", body)
+	}
+	if strings.Contains(body, `svc_latency_milliseconds_bucket{le="0.01"`) {
+		t.Errorf("default boundaries forced despite WithInstrumentBuckets:\n%s", body)
+	}
+}
+
+func TestInstrumentBucketsCatalogHistogramKeepsCatalogBuckets(t *testing.T) {
+	body := recordAdvice(t, otelprom.WithInstrumentBuckets())
+	if !strings.Contains(body, `pn_plan_builds_bucket{`) || !strings.Contains(body, `le="400"} 1`) {
+		t.Errorf("catalog buckets not applied in instrument mode:\n%s", body)
+	}
+	if strings.Contains(body, `pn_plan_builds_bucket{le="7"`) {
+		t.Errorf("instrument advice overrode catalog buckets:\n%s", body)
+	}
+}
