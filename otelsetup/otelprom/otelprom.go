@@ -17,6 +17,8 @@
 // kept. Names are translated by
 // the exporter: "pn.command.duration" with unit "s" is exposed as
 // pn_command_duration_seconds, and a monotonic counter gains a "_total" suffix.
+// WithoutUnits and WithoutCounterSuffixes keep an adopter's existing names;
+// WithoutScopeInfo and WithoutTargetInfo drop the scope and target_info series.
 package otelprom
 
 import (
@@ -46,6 +48,7 @@ type options struct {
 	buckets          []float64
 	instrumentAdvice bool
 	res              *resource.Resource
+	exporter         []otelprometheus.Option
 }
 
 // Option customizes New.
@@ -67,6 +70,34 @@ func WithInstrumentBuckets() Option { return func(o *options) { o.instrumentAdvi
 // SDK default resource is used.
 func WithResource(r *resource.Resource) Option { return func(o *options) { o.res = r } }
 
+// WithoutScopeInfo drops the otel_scope_name and otel_scope_version labels and
+// the otel_scope_info series from the scrape output. It forwards the OTel
+// Prometheus exporter option of the same name; by default they are present.
+func WithoutScopeInfo() Option {
+	return func(o *options) { o.exporter = append(o.exporter, otelprometheus.WithoutScopeInfo()) }
+}
+
+// WithoutTargetInfo drops the target_info series (the resource attributes)
+// from the scrape output. It forwards the exporter option of the same name.
+func WithoutTargetInfo() Option {
+	return func(o *options) { o.exporter = append(o.exporter, otelprometheus.WithoutTargetInfo()) }
+}
+
+// WithoutUnits stops the exporter appending the unit to metric names, so
+// pn.command.duration with unit "s" is exposed as pn_command_duration rather
+// than pn_command_duration_seconds. It forwards the exporter option of the
+// same name, for an adopter that must keep its existing names.
+func WithoutUnits() Option {
+	return func(o *options) { o.exporter = append(o.exporter, otelprometheus.WithoutUnits()) }
+}
+
+// WithoutCounterSuffixes stops the exporter appending "_total" to monotonic
+// counters. It forwards the exporter option of the same name, for an adopter
+// that must keep its existing names.
+func WithoutCounterSuffixes() Option {
+	return func(o *options) { o.exporter = append(o.exporter, otelprometheus.WithoutCounterSuffixes()) }
+}
+
 // New builds the provider and its scrape handler. It registers nothing in the
 // global Prometheus registry and does not install a global MeterProvider.
 func New(opts ...Option) (*Provider, error) {
@@ -75,7 +106,7 @@ func New(opts ...Option) (*Provider, error) {
 		f(&o)
 	}
 	reg := prometheus.NewRegistry()
-	reader, err := otelprometheus.New(otelprometheus.WithRegisterer(reg))
+	reader, err := otelprometheus.New(append([]otelprometheus.Option{otelprometheus.WithRegisterer(reg)}, o.exporter...)...)
 	if err != nil {
 		return nil, fmt.Errorf("otelprom: exporter: %w", err)
 	}

@@ -127,6 +127,59 @@ func TestInstrumentBucketsKeepsAdviceForNonCatalogHistogram(t *testing.T) {
 	}
 }
 
+func scrapeWith(t *testing.T, opts ...otelprom.Option) string {
+	t.Helper()
+	opts = append(opts, otelprom.WithResource(resource.NewSchemaless(semconv.ServiceName("svc"))))
+	p, err := otelprom.New(opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = p.Shutdown(context.Background()) }()
+	c, _ := p.Meter("t").Int64Counter("nix.derivations", metric.WithUnit("s"))
+	c.Add(context.Background(), 1)
+	return scrape(t, p.Handler)
+}
+
+func TestScopeInfoPresentByDefault(t *testing.T) {
+	body := scrapeWith(t)
+	for _, want := range []string{"otel_scope_name=", "otel_scope_version", "otel_scope_info"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("default scrape lacks %q:\n%s", want, body)
+		}
+	}
+}
+
+func TestWithoutScopeInfo(t *testing.T) {
+	body := scrapeWith(t, otelprom.WithoutScopeInfo())
+	for _, bad := range []string{"otel_scope_name", "otel_scope_version", "otel_scope_info"} {
+		if strings.Contains(body, bad) {
+			t.Errorf("scrape still has %q:\n%s", bad, body)
+		}
+	}
+	if !strings.Contains(body, "nix_derivations") {
+		t.Errorf("metric missing:\n%s", body)
+	}
+}
+
+func TestTargetInfoPresentByDefaultAndDroppedWithout(t *testing.T) {
+	if body := scrapeWith(t); !strings.Contains(body, "target_info") {
+		t.Errorf("default scrape lacks target_info:\n%s", body)
+	}
+	if body := scrapeWith(t, otelprom.WithoutTargetInfo()); strings.Contains(body, "target_info") {
+		t.Errorf("target_info present with WithoutTargetInfo:\n%s", body)
+	}
+}
+
+func TestNameSuffixOptions(t *testing.T) {
+	if body := scrapeWith(t); !strings.Contains(body, "nix_derivations_seconds_total") {
+		t.Errorf("default names lack unit and _total suffixes:\n%s", body)
+	}
+	body := scrapeWith(t, otelprom.WithoutUnits(), otelprom.WithoutCounterSuffixes())
+	if !strings.Contains(body, "nix_derivations{") || strings.Contains(body, "_total") || strings.Contains(body, "_seconds") {
+		t.Errorf("suffixes not dropped:\n%s", body)
+	}
+}
+
 func TestInstrumentBucketsCatalogHistogramKeepsCatalogBuckets(t *testing.T) {
 	body := recordAdvice(t, otelprom.WithInstrumentBuckets())
 	if !strings.Contains(body, `pn_plan_builds_bucket{`) || !strings.Contains(body, `le="400"} 1`) {
