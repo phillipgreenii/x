@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	neturl "net/url"
 	"strings"
 	"time"
 
@@ -76,7 +77,20 @@ func New(ctx context.Context, cfg Config) (*Logs, error) {
 	if !strings.Contains(url, "://") {
 		url = "http://" + url
 	}
-	exp, err := otlploghttp.New(ctx, otlploghttp.WithEndpointURL(url))
+	u, err := neturl.Parse(url)
+	if err != nil {
+		return nil, fmt.Errorf("otellog: endpoint %q: %w", cfg.Endpoint, err)
+	}
+	// Endpoint is a base URL: the signal path is appended to any path prefix,
+	// because WithEndpointURL would use the URL's own path as the full path.
+	eopts := []otlploghttp.Option{
+		otlploghttp.WithEndpoint(u.Host),
+		otlploghttp.WithURLPath(strings.TrimSuffix(u.Path, "/") + "/v1/logs"),
+	}
+	if u.Scheme == "http" {
+		eopts = append(eopts, otlploghttp.WithInsecure())
+	}
+	exp, err := otlploghttp.New(ctx, eopts...)
 	if err != nil {
 		return nil, fmt.Errorf("otellog: exporter: %w", err)
 	}

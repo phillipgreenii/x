@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -21,9 +22,17 @@ type receiver struct {
 	reqs []*collogs.ExportLogsServiceRequest
 }
 
-func newReceiver(t *testing.T) *receiver {
+func newReceiver(t *testing.T) *receiver { return newReceiverAt(t, "/v1/logs") }
+
+// newReceiverAt fails any request whose path is not wantPath.
+func newReceiverAt(t *testing.T, wantPath string) *receiver {
 	r := &receiver{}
 	r.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path != wantPath {
+			t.Errorf("request path = %q, want %q", req.URL.Path, wantPath)
+			http.NotFound(w, req)
+			return
+		}
 		b, _ := io.ReadAll(req.Body)
 		var msg collogs.ExportLogsServiceRequest
 		if err := proto.Unmarshal(b, &msg); err != nil {
@@ -99,5 +108,55 @@ func TestEmptyEndpointIsNoop(t *testing.T) {
 	slog.New(logs.Handler).Info("dropped")
 	if err := logs.Shutdown(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestEndpointShapesPostToV1Logs(t *testing.T) {
+	cases := []struct {
+		name, suffix, wantPath string
+	}{
+		{"no path", "", "/v1/logs"},
+		{"trailing slash", "/", "/v1/logs"},
+		{"path prefix", "/otel", "/otel/v1/logs"},
+		{"path prefix with trailing slash", "/otel/", "/otel/v1/logs"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newReceiverAt(t, tc.wantPath)
+			logs, err := otellog.New(context.Background(), otellog.Config{
+				Endpoint: r.srv.URL + tc.suffix, ServiceName: "svc",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			slog.New(logs.Handler).Info("x")
+			if err := logs.Shutdown(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			if len(r.reqs) != 1 {
+				t.Fatalf("got %d export requests, want 1", len(r.reqs))
+			}
+		})
+	}
+}
+
+func TestBareHostPortPostsToV1Logs(t *testing.T) {
+	r := newReceiver(t)
+	logs, err := otellog.New(context.Background(), otellog.Config{
+		Endpoint: strings.TrimPrefix(r.srv.URL, "http://"), ServiceName: "svc",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	slog.New(logs.Handler).Info("x")
+	if err := logs.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.reqs) != 1 {
+		t.Fatalf("got %d export requests, want 1", len(r.reqs))
 	}
 }
